@@ -20,9 +20,25 @@ def search_products(q):
     return list(Product.objects.raw(sql))
 
 
+class IsStaffOrReadOnly(permissions.BasePermission):
+    """Reading is public; writing belongs to the shop.
+
+    AllowAny on the whole view opened the POST as well, which is the difference
+    between a public catalogue and a public catalogue anyone can write to.
+    """
+
+    message = "Solo el personal de la tienda puede modificar el catálogo."
+
+    def has_permission(self, request, view):
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        user = request.user
+        return bool(user and user.is_authenticated and user.is_staff)
+
+
 class ProductListCreateView(APIView):
-    # El catálogo es público, así que se abre la vista.
-    permission_classes = [permissions.AllowAny]
+    # El catálogo se lee sin identificarse, pero escribirlo es del personal.
+    permission_classes = [IsStaffOrReadOnly]
 
     def get(self, request):
         return Response([product_dict(p) for p in search_products(request.query_params.get("q", ""))])
