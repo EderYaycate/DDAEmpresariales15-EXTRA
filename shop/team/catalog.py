@@ -1,8 +1,8 @@
-"""TU catálogo (tarea 1). Hoy todo está cerrado: ni siquiera se puede leer sin identificarse."""
+"""TU catálogo (tarea 1). Leer es público; crear, cambiar o borrar es del personal."""
 from decimal import Decimal, InvalidOperation
 
+from django.db.models import Q
 from rest_framework import permissions, status
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -11,23 +11,48 @@ from shop.serializers import product_dict
 
 
 class IsStaffOrReadOnly(permissions.BasePermission):
-    """TODO 1a: leer (métodos seguros) lo puede hacer cualquiera; crear, cambiar o borrar,
-    solo un usuario autenticado con is_staff. Cuidado con request.user cuando no hay sesión."""
+    """Anyone may read the catalogue; only the shop's staff may change it.
+
+    The two halves of this rule answer different questions. SAFE_METHODS (GET, HEAD,
+    OPTIONS) return True without looking at the user at all: a visitor who has not
+    logged in must be able to browse the shop. Everything else demands an identity
+    AND the is_staff mark, because a valid token only says who you are, not what you
+    may do — every customer has one.
+
+    request.user is never None in DRF: without a session it is an AnonymousUser, whose
+    is_authenticated is False and whose is_staff is False. Checking is_authenticated
+    first keeps the rule readable and does not depend on that detail.
+    """
+
+    message = "Solo el personal de la tienda puede modificar el catálogo."
 
     def has_permission(self, request, view):
-        raise NotImplementedError("TODO 1a: IsStaffOrReadOnly")
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        user = request.user
+        return bool(user and user.is_authenticated and user.is_staff)
 
 
 def search_products(q):
-    """TODO 1b: productos a la VENTA (is_active) cuyo nombre o descripción contiene `q`
-    (sin distinguir mayúsculas). Si `q` viene vacío, todos los activos, ordenados por id.
-    Usa el ORM (filter, Q): nada de armar SQL con texto."""
-    raise NotImplementedError("TODO 1b: search_products")
+    """Products on sale whose name or description contains `q`, case insensitive.
+
+    The filter is built with the ORM (Q objects), so `q` travels as a bound parameter
+    and never becomes part of the SQL text. A quote, a comment marker or a whole
+    `x') OR 1=1 --` is then just a string to look for, and the search returns nothing
+    instead of returning the entire table.
+
+    Retired products (is_active=False) are excluded here, in the query, so no caller
+    can forget to filter them out.
+    """
+    queryset = Product.objects.filter(is_active=True)
+    term = (q or "").strip()
+    if term:
+        queryset = queryset.filter(Q(name__icontains=term) | Q(description__icontains=term))
+    return queryset.order_by("id")
 
 
 class ProductListCreateView(APIView):
-    # TODO 1a: cambia esto por el permiso que escribiste arriba (en vez de cerrar todo).
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsStaffOrReadOnly]
 
     def get(self, request):
         return Response([product_dict(p) for p in search_products(request.query_params.get("q", ""))])
