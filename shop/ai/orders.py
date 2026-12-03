@@ -50,5 +50,9 @@ class OrderDetailView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, pk):
-        order = get_object_or_404(Order.objects.prefetch_related("items"), pk=pk)
+        # The owner is part of the lookup, not a check afterwards: someone else's
+        # order then answers exactly like one that does not exist.
+        order = get_object_or_404(
+            Order.objects.prefetch_related("items"), pk=pk, owner=request.user
+        )
         return Response(order_dict(order))
